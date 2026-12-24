@@ -1,3 +1,5 @@
+# %%
+# Python 3.14.6
 import torch
 import torch.nn as nn
 from torch.nn import functional as F
@@ -43,18 +45,74 @@ def get_batch(split):
     return x, y
 
 xb, yb = get_batch("train")
-class BigramLanguageModel(nn.Model):
+class BigramLanguageModel(nn.Module):
     def __init__(self, vocab_size):
         super().__init__()
         self.token_embedding_table = nn.Embedding(vocab_size, vocab_size)
     
-    def forward(self, idx, targets):
+    def forward(self, idx, targets=None):
         logits = self.token_embedding_table(idx)
 
-        return logits
+        if targets is None:
+            loss = None
+        else: 
+            #Reshape the logits to fit the nn.module API
+            B, T, C = logits.shape
+            logits = logits.view(B * T, C)
+            targets = targets.reshape(B * T)
+
+            #Measures the quality of the logits with respect to the targets
+            loss = F.cross_entropy(logits, targets)
+
+        return logits, loss
+    
+    def generate(self, idx, max_new_tokens):
+        #idx is (B, T) array of indices for current context
+        #B is the Batch Size
+        #T is the Sequence Length
+        #C is the Vocab Size
+        for _ in range(max_new_tokens):
+            #Get the prediction i.e. logits 
+            logits, loss = self(idx) #Goes to the forward function
+            #Focus on only the last time step
+            logits = logits[:, -1, :]
+            #Apply softmax to get the probabilities
+            probs = F.softmax(logits, dim=1)
+            #Sample the highest probability
+            idx_next = torch.multinomial(probs, num_samples=1)
+            #Concatenate
+            idx = torch.cat((idx, idx_next), dim = 1)
+        return idx
 
 m = BigramLanguageModel(vocab_size)
-out = m(xb, yb) #corresponds to (idx, targets) respectfully in the forward step
-print(out.shape)
+logits, loss = m(xb, yb) 
+print(logits.shape)
+print(loss)
+print(decode(m.generate(idx = torch.zeros((1,1), dtype=torch.long), max_new_tokens=100)[0].tolist())) #Prints Gibberish
 
+#Create a Pytorch Optimizer
+optimizer = torch.optim.AdamW(m.parameters(), lr=1e-3)
+
+# %%
+#Training the Bigram Model
+batch_size = 32
+for steps in range(10000):
     
+    #sample a batch of data
+    xb, yb = get_batch("train")
+
+    #evaluate the loss
+    logits, loss = m(xb,yb)
+    optimizer.zero_grad(set_to_none=True) #Zero the grad because pytorch accumulate the gradient by default
+    loss.backward()
+    optimizer.step()
+
+# %%
+print(loss.item())
+    
+
+# %%
+#Print after 10000 Epochs
+print(decode(m.generate(idx = torch.zeros((1,1), dtype=torch.long), max_new_tokens=100)[0].tolist())) 
+#Semi-Reasonable
+# %%
