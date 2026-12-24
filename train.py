@@ -1,22 +1,24 @@
 import torch
+import torch.nn as nn
+from torch.nn import functional as F
 
 with open("data/input.txt", "r", encoding="utf-8") as f:
     text = f.read()
 
-chars = sorted(list(set(text)))
-vocab_size = len(chars)
-stoi = {ch: i for i, ch in enumerate(chars)}
-itos = {i: ch for i, ch in enumerate(chars)}
+chars = sorted(list(set(text))) #set() gets the set of all the unique characters that exists in the dataset
+vocab_size = len(chars) #vocabulary size
+stoi = {ch: i for i, ch in enumerate(chars)} #encoding
+itos = {i: ch for i, ch in enumerate(chars)} #decoding
 
 def encode(s):
-    return [stoi[c] for c in s]
+    return [stoi[c] for c in s] #takes a string, outputs a list of integers
 
 def decode(tokens):
-    return ''.join(itos[i] for i in tokens)
+    return ''.join(itos[i] for i in tokens) #takes a list of integers, outputs a string
 
-data = torch.tensor(encode(text), dtype=torch.long)
+data = torch.tensor(encode(text), dtype=torch.long) #encodes shakespeares and wrap it in a tensor
 n = int(0.9 * len(data))
-train_data = data[:n]
+train_data = data[:n] #First 90% characters are training data
 val_data = data[n:]
 
 block_size = 8
@@ -39,5 +41,20 @@ def get_batch(split):
     ])
 
     return x, y
+
+xb, yb = get_batch("train")
+class BigramLanguageModel(nn.Model):
+    def __init__(self, vocab_size):
+        super().__init__()
+        self.token_embedding_table = nn.Embedding(vocab_size, vocab_size)
+    
+    def forward(self, idx, targets):
+        logits = self.token_embedding_table(idx)
+
+        return logits
+
+m = BigramLanguageModel(vocab_size)
+out = m(xb, yb) #corresponds to (idx, targets) respectfully in the forward step
+print(out.shape)
 
     
