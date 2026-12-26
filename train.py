@@ -1,6 +1,5 @@
 # %%
-# Python 3.14.6
-# source .venv/bin/activate
+#Python 3.14.6
 #Hyperparameter
 batch_size = 4
 block_size = 8
@@ -51,21 +50,52 @@ def get_batch(split):
     ])
 
     return x, y
+# %%
+class Head(nn.Module):
+    """ one head for self attention"""
 
+    def __init__(self, head_size):
+        super().__init__()
+        self.key = nn.Linear(n_embd, head_size, bias=False)
+        self.query = nn.Linear(n_embd, head_size, bias=False)
+        self.value = nn.Linear(n_embd, head_size, bias=False)
+        self.register_buffer('tril', torch.tril(torch.ones(block_size, block_size)))
+        
+    def forward(self, x):
+        B,T,C = x.shape
+        k = self.key(x)
+        q = self.query(x)
+        wei = q @ k.transpose(-2,-1)*C**-0.5
+        wei = wei.masked_fill(self.tril[:T, :T] == 0, float('-inf'))
+        wei = F.softmax(wei, dim=-1)
+        v = self.value(x)
+        out = wei @ v
+        return out
+# %%
+class MultiHeadAttention(nn.Module):
+    def __init__(self, num_heads, head_size):
+        super().__init__()
+        self.heads = nn.ModuleList([Head(head_size) for _ in range(num_heads)])
+
+    def forward(self, x):
+        return torch.cat([h(x) for h in self.heads], dim=-1)
+
+#%%
 xb, yb = get_batch("train")
 class BigramLanguageModel(nn.Module):
     def __init__(self, vocab_size):
         super().__init__()
         self.token_embedding_table = nn.Embedding(vocab_size, n_embd)
         self.position_embedding_table = nn.Embedding(block_size, n_embd)
-        self.sa_head = head(n_embd)
+        self.sa_heads = MultiHeadAttention(4, n_embd//4) #4 communication channel
         self.lm_head = nn.Linear(n_embd, vocab_size)
     
     def forward(self, idx, targets=None):
+        B, T = idx.shape
         tok_emb = self.token_embedding_table(idx) #(B,T,C)
         pos_emb = self.position_embedding_table(torch.arange(T)) #(T,C)
         x = tok_emb + pos_emb
-        x = self.sa_head(x) #Apply the self attention mechanism
+        x = self.sa_heads(x) #Apply the self attention mechanism
         logits = self.lm_head(x) #(B,T,vocab_size)
 
         if targets is None:
@@ -159,47 +189,4 @@ wei = wei.masked_fill(tril == 0, float('-inf')) #Make all the upper triangle neg
 wei = F.softmax(wei, dim=1) #Row wise softMax
 xbow3 = wei @ x #Same as Version 3
 torch.allclose(xbow, xbow3)
-# %%
-#Version 4: Self-Attention
-# torch.manual_seed(1337)
-# B,T,C = 4,8,32 
-# x = torch.randn(B,T,C)
-
-# #A single Head performing self-attention
-# head_size = 16
-# key = nn.Linear(C, head_size, bias=False)
-# query = nn.Linear(C, head_size, bias=False)
-# value = nn.Linear(C, head_size, bias=False)
-# k = key(x)
-# q = key(x)
-# wei = q @ k.transpose(-2, -1) * head_size**-0.5 #Ensure the weight is difused
-
-# tril = torch.tril(torch.ones(T,T))
-# #wei = torch.zeros((T,T)) #We do not want these tokens to be uniformed in self-attention
-# wei = wei.masked_fill(tril == 0, float('-inf'))
-# wei = F.softmax(wei, dim=-1)\
-
-# v = value(x)
-# out = wei @ v
-# %%
-class Head(nn.Module):
-    """ one head for self attention"""
-
-    def __init___(self, head_size):
-        super().__init__()
-        self.key = nn.Linear(n_embd, head_size, bias=False)
-        self.query = nn.Linear(n_embd, head_size, bias=False)
-        self.value = nn.Linear(n_embd, head_size, bias=False)
-        self.register_buffer('tril', torch.tril(torch.ones(block_size, block_size)))
-        
-    def forward(self, x):
-        B,T,C = x.shape
-        k = self.key(x)
-        q = self.query(x)
-        wei = q @ k.transpose(-2,-1)*C**-0.5
-        wei = wei.masked_fill(self.tril[:T, :T] == 0, float('-inf'))
-        wei = F.softmax(wei, dim=-1)
-        v = self.value(x)
-        out = wei @ v
-        return out
 # %%
